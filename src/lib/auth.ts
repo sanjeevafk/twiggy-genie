@@ -1,4 +1,3 @@
-import 'server-only';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { and, eq, gt, isNull } from 'drizzle-orm';

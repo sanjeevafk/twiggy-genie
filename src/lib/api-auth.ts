@@ -1,4 +1,3 @@
-import 'server-only';
 import { NextRequest } from 'next/server';
 import { errorPayload, isAppError } from '@/lib/errors';
 import { getUserByBearerToken, getUserBySessionToken, SESSION_COOKIE } from '@/lib/auth';

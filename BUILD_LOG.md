@@ -21,3 +21,22 @@ Honest, dated log of the build. Times are IST (UTC+5:30).
 - `scripts/mcp-smoke.ts` runs the official MCP SDK client through initialize → tools/list → search → menu → add → view → preview → place → track → replay (rejected) → cancel. Passed locally against the dev server.
 
 Next: deploy the skeleton, then the LLM adapter, agent loop, chat UI, guardrail tests, injection test and eval.
+
+## 22 Dec 2026 — Step 2: deployed skeleton goes live
+
+- Render Postgres (free, Oregon) provisioned via the Render API; external access allowlisted; Drizzle migrations applied and `npm run seed` run against it (120 restaurants, 3000 dishes, 40 intents, 3 demo users).
+- Render web service `twiggy-genie-hdl3.onrender.com` created with build `npm ci --include=dev && npm run build` and start `npm start` (reads `$PORT`). First deploy failed because `npm ci` skipped devDependencies while `NODE_ENV=production`; fixed by moving the build flag into the command and removing the env var.
+- Live checks: `GET /api/health` → `{ok:true,restaurants:120}`, `POST /api/eval/token` mints a fresh user, and `SMOKE_BASE_URL=https://twiggy-genie-hdl3.onrender.com npm run mcp:smoke` passed end to end against the deployed `/mcp` (401 without token, 405 on GET, 8 tools with schemas, search → menu → add → view → preview → place → track → replay rejected → cancel refund).
+- Known limitation recorded at the time: Render's free Postgres expires 2027-01-21, before the 31 Jan deadline, so a longer-lived free Postgres is still needed (tracked in OPEN QUESTIONS).
+
+## 22 Dec 2026 — Step 3: LLM adapter, agent loop, chat API and web UI
+
+- `src/lib/llm.ts`: dependency-free OpenAI-compatible chat-completions client with providers `groq`, `gemini`, `meta` (Meta Muse) and generic `openai-compatible`; retries on 429/5xx/network, per-call timeout, safe tool-call normalisation, optional `reasoning_effort`.
+- Provider research notes: the available Groq and Gemini keys returned auth errors, and a free Pollinations trial was rate-limited to one reply per 45 s. The working model found was Meta Muse (`muse-ember-1.1` at `https://api.meta.ai/v1`), which supports OpenAI-style tool calling; because it is a reasoning model it needs ~2000–3000 completion tokens even for short answers.
+- `src/lib/agent.ts`: provider-agnostic agent loop over a small `AgentTool` interface, running tool calls sequentially and emitting NDJSON events (`step`, `tool_call`, `tool_result`, `usage`, `text`, `done`). Same loop is used by the web chat (service-layer tools) and by the eval / injection harness (official MCP SDK client tools).
+- `src/lib/agent-tools.ts`: 8 tools exposed to the model with JSON Schemas generated from the same Zod input schemas as the MCP server. For MCP mode it lists tools from the server and calls them over Streamable HTTP.
+- `src/lib/prompt.ts`: system prompt covering tool-only facts, allergy/diet refusals, final-total budgets, preview → explicit yes → place flow, the HIGH_VALUE re-confirmation flow, clarifying questions and untrusted-data handling.
+- Conversations (full LLM message history including tool results) persisted in a new `conversations` table so the confirmation id from a preview survives across turns and cold starts; migration `0002` applied locally and to Render.
+- `/api/chat` streams NDJSON; `src/app/page.tsx` restores cart, orders and profile server-side; `src/components/Workspace.tsx` renders chat with a collapsible guardrailed-tool trace, live cart with budget bar and warnings, and orders with timeline and cancel button. `/login` has sign-in/sign-up and three one-click demo profiles. Typography uses system serif/sans stacks (no external font fetch).
+- Fixed a prompt bug found in a probe: after a user "yes", the model re-previewed (creating a new id) before placing; the prompt now says to call `place_order` directly with the latest confirmation id.
+- Verified locally: "chicken biryani for two" → search → menu → add ×2 → preview ₹515 → asked for confirmation; "Yes, please go ahead." → `place_order` → order placed, chat showed real order id/ETA/total. `npm run build` passes.

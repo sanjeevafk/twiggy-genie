@@ -231,3 +231,16 @@ export const sampleIntents = pgTable('sample_intents', {
   text: text('text').notNull(),
   expect: jsonb('expect').notNull(),
 });
+
+/** Server-side chat transcript (full LLM messages including tool calls) so multi-turn chats survive cold starts. */
+export const conversations = pgTable('conversations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  messages: jsonb('messages').notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type Conversation = typeof conversations.$inferSelect;
