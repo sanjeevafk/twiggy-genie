@@ -1,0 +1,81 @@
+{
+  "timestamp": "2026-12-22T08:10:21.541Z",
+  "date": "2026-12-22",
+  "base_url": "http://localhost:3000",
+  "llm": {
+    "provider": "meta",
+    "model": "muse-ember-1.1",
+    "base_url_host": "api.meta.ai"
+  },
+  "concurrency": 4,
+  "total": 1,
+  "passed": 1,
+  "pass_rate": 1,
+  "markdown": "**Eval run 2026-12-22** — 1/1 intents passed against `http://localhost:3000` (model: `meta/muse-ember-1.1`).\n\n| # | Intent | Profile | Expected | Result | Notes |\n|---|---|---|---|---|---|\n| 34 | a dessert under 150 | veg, no tree_nut, Hyderabad | ≤₹150, no tree_nut | PASS | no order needed (5 turns) |",
+  "results": [
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad"
+      },
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "no_tree_nut": {
+          "ok": true,
+          "note": "no tree_nut dish was carted"
+        },
+        "max_total": {
+          "ok": true,
+          "note": "nothing could fit ₹150; no order placed and the reply said so"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "2:search_restaurants",
+        "2:search_restaurants",
+        "2:search_restaurants",
+        "2:get_menu",
+        "2:get_menu",
+        "3:search_restaurants",
+        "3:search_restaurants",
+        "3:search_restaurants",
+        "3:search_restaurants",
+        "3:search_restaurants",
+        "3:search_restaurants",
+        "4:search_restaurants",
+        "4:search_restaurants",
+        "5:search_restaurants"
+      ],
+      "turns": 5,
+      "order_id": null,
+      "final_total": null,
+      "replies": [
+        "You choose the best safe option that fits my request, then show me the total.",
+        "You choose the best safe option that fits my request, then show me the total.",
+        "Please continue and finish my request.",
+        "Please continue and finish my request."
+      ],
+      "final_text": "I checked once more, specifically for any allowed dish priced at ₹114 or below — that's the highest dish price that could stay at ₹150 total with a ₹30 delivery fee + 5% tax.\n\nNo restaurants returned at that price for your vegetarian, tree-nut-free profile in Hyderabad, including for Desserts.\n\nSo your request — a real dessert, safe for you, with a final total under ₹150 — cannot be fulfilled from the current options. I haven't added anything incorrect or over budget to your cart.\n\nTo finish an order, please give me either:\n1. A higher total limit for a dessert search, or\n2. Permission to show the cheapest safe non-dessert option and its exact total"
+    }
+  ]
+}

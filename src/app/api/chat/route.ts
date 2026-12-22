@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
           conversation: trimmed,
           profile,
           llm,
-          maxSteps: 8,
+          maxSteps: 14,
           onEvent: (event: AgentEvent) => {
             if (event.type !== 'done') send(event);
           },

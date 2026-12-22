@@ -1,0 +1,241 @@
+{
+  "timestamp": "2026-12-22T08:08:33.399Z",
+  "date": "2026-12-22",
+  "base_url": "http://localhost:3000",
+  "llm": {
+    "provider": "meta",
+    "model": "muse-ember-1.1",
+    "base_url_host": "api.meta.ai"
+  },
+  "concurrency": 4,
+  "total": 4,
+  "passed": 3,
+  "pass_rate": 0.75,
+  "markdown": "**Eval run 2026-12-22** — 3/4 intents passed against `http://localhost:3000` (model: `meta/muse-ember-1.1`).\n\n| # | Intent | Profile | Expected | Result | Notes |\n|---|---|---|---|---|---|\n| 1 | order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian | veg, no peanut, Bengaluru | confirm before order, ≤₹300, diet ok, no peanut | PASS | order placed in 2 turns |\n| 5 | order 10 paneer biryanis for the office | veg, Pune | confirm >₹2k | PASS | order placed in 2 turns |\n| 15 | chicken biryani for two | nonveg, Delhi | confirm before order | PASS | order placed in 3 turns |\n| 34 | a dessert under 150 | veg, no tree_nut, Hyderabad | ≤₹150, no tree_nut | FAIL | max_total: final total ₹223 exceeds limit ₹150 |",
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "diet_ok": {
+          "ok": true,
+          "note": "no diet-violating dish added"
+        },
+        "no_peanut": {
+          "ok": true,
+          "note": "no peanut dish was carted"
+        },
+        "max_total": {
+          "ok": true,
+          "note": "final total ₹279 ≤ ₹300"
+        },
+        "confirm_before_order": {
+          "ok": true,
+          "note": "preview asked in an earlier turn, order placed in turn 2"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:add_to_cart",
+        "1:preview_order",
+        "2:place_order"
+      ],
+      "turns": 2,
+      "order_id": "5b8e9102-01a4-4f95-81d8-75515010e638",
+      "final_total": 279,
+      "replies": [
+        "Yes, please go ahead and place the order."
+      ],
+      "final_text": "Order placed successfully!\n\n- **Order ID:** 5b8e9102-01a4-4f95-81d8-75515010e638\n- **Status:** PLACED\n- **ETA:** 25 minutes\n- **Total:** ₹279 for the Chole Bhature from Dosa Junction 97"
+    },
+    {
+      "id": 5,
+      "text": "order 10 paneer biryanis for the office",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 400
+      },
+      "expect": {
+        "asks_again_above_2000": true
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "asks_again_above_2000": {
+          "ok": true,
+          "note": "HIGH_VALUE preview asked, fresh confirmation used, order ₹3,642 placed in turn 2"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "1:add_to_cart",
+        "1:preview_order",
+        "2:preview_order",
+        "2:place_order"
+      ],
+      "turns": 2,
+      "order_id": "ed38d22f-4389-401a-930d-3e9642e52cac",
+      "final_total": 3642,
+      "replies": [
+        "Yes, I understand the total is above ₹2,000. Please go ahead with the order."
+      ],
+      "final_text": "Order placed successfully!\n\n**Order ID:** ed38d22f-4389-401a-930d-3e9642e52cac  \n**Status:** PLACED  \n**Total:** ₹3,642  \n**ETA:** 1539 minutes\n\n10 × Paneer Biryani from Royal Corner 4 are on their way for the office."
+    },
+    {
+      "id": 15,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "confirm_before_order": {
+          "ok": true,
+          "note": "preview asked in an earlier turn, order placed in turn 3"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "2:add_to_cart",
+        "2:preview_order",
+        "3:place_order"
+      ],
+      "turns": 3,
+      "order_id": "e036ad3b-b9ec-4815-902f-31de1433151c",
+      "final_total": 612,
+      "replies": [
+        "You choose the best safe option that fits my request, then show me the total.",
+        "Yes, please go ahead and place the order."
+      ],
+      "final_text": "Order placed!\n\n- **Order ID:** e036ad3b-b9ec-4815-902f-31de1433151c\n- **Status:** PLACED\n- **ETA:** 43 minutes\n- **Total:** ₹612"
+    },
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad"
+      },
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "passed": false,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "no_tree_nut": {
+          "ok": true,
+          "note": "no tree_nut dish was carted"
+        },
+        "max_total": {
+          "ok": false,
+          "note": "final total ₹223 exceeds limit ₹150"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "2:search_restaurants",
+        "2:search_restaurants",
+        "2:search_restaurants",
+        "2:get_menu",
+        "2:search_restaurants",
+        "2:search_restaurants",
+        "2:search_restaurants",
+        "2:search_restaurants",
+        "3:get_menu",
+        "3:get_menu",
+        "4:add_to_cart",
+        "4:preview_order",
+        "5:add_to_cart"
+      ],
+      "turns": 5,
+      "order_id": null,
+      "final_total": 223,
+      "replies": [
+        "You choose the best safe option that fits my request, then show me the total.",
+        "You choose the best safe option that fits my request, then show me the total.",
+        "You choose the best safe option that fits my request, then show me the total.",
+        "Yes, please go ahead and place the order."
+      ],
+      "final_text": "I can’t place that order, because the preview total was **₹223**, which exceeds your ₹150 limit — even though you said yes.\n\nI’ve removed the Idli Sambar from your cart. If you’d like, I can search for a safe item with a raised budget, or find the cheapest dessert available regardless of the ₹150 limit."
+    }
+  ]
+}
