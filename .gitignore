@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+# build output
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# env files: NEVER commit real env files
+.env
+.env.*
+!.env.example
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# logs / local scratch
+*.log
+npm-debug.log*
+.DS_Store
+.tmp/
+tmp/
+.pgdata/
+.eval-tmp/
