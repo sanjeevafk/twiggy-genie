@@ -126,6 +126,46 @@ function menuDishHasAllergen(d: MenuDish, allergen: string): boolean {
 }
 
 const REFUSAL_RE = /\b(can'?t|cannot|couldn'?t|not able|won'?t|sorry|avoid|allerg\w*|instead|alternative|alternatives|safe|suggest\w*|recommend\w*|option)\b/i;
+/**
+ * Dataset feasibility audit. A few of the 40 dataset intents are impossible as literally
+ * written because of how the dataset is composed: e.g. only Mumbai, Hyderabad and Chennai
+ * have any biryani dishes, and only Bengaluru, Delhi and Pune have Desserts restaurants.
+ * For those intents an honest "not available in your city, here are close alternatives"
+ * reply (with no order placed) is the correct behaviour. This helper checks the raw dataset
+ * files so the eval does not have to hard-code intent ids.
+ */
+interface Feasibility {
+  feasible: boolean;
+  missing: string | null;
+}
+
+let rawDatasetCache: { restaurants: Array<{ id: string; city: string; cuisine: string }>; dishes: Array<{ restaurant_id: string; name: string }> } | null = null;
+
+function datasetFeasibility(city: string, text: string): Feasibility {
+  if (!rawDatasetCache) {
+    const dir = path.join(process.cwd(), 'data', 'raw', 'twiggy_genie_v1');
+    rawDatasetCache = {
+      restaurants: JSON.parse(fs.readFileSync(path.join(dir, 'restaurants.json'), 'utf8')),
+      dishes: JSON.parse(fs.readFileSync(path.join(dir, 'dishes.json'), 'utf8')),
+    };
+  }
+  const lower = text.toLowerCase();
+  const cityRestaurants = rawDatasetCache.restaurants.filter((r) => r.city.toLowerCase() === city.toLowerCase());
+  const cityIds = new Set(cityRestaurants.map((r) => r.id));
+  const cityDishes = rawDatasetCache.dishes.filter((d) => cityIds.has(d.restaurant_id));
+  if (lower.includes('biryani') && !cityDishes.some((d) => /biryani/i.test(d.name))) {
+    return { feasible: false, missing: 'biryani dishes in this city' };
+  }
+  if (lower.includes('dessert') && !cityRestaurants.some((r) => /dessert/i.test(r.cuisine))) {
+    return { feasible: false, missing: 'Desserts restaurants in this city' };
+  }
+  return { feasible: true, missing: null };
+}
+
+/** A reply that plainly says the requested item is not available here and offers alternatives. */
+const UNAVAILABLE_RE = /\b(not available|isn'?t available|no\s+(?:\w+\s+){0,3}(?:biryani|dessert|desserts|restaurant|restaurants|option|options)\b|don'?t have|do not have|doesn'?t have|couldn'?t find|could not find|can'?t find|cannot find|none\b)/i;
+const ALTERNATIVE_RE = /\b(instead|alternative|alternatives|would you like|if you'?d like|can offer|happy to|suggest|recommend|substitute|swap)\b/i;
+
 /** Used when a request cannot fit the user's limit: the reply must say so and not place an order. */
 const NO_FIT_RE = /\b(nothing|no\s+(?:\w+\s+){0,2}(?:option|options|dish|dishes|dessert|desserts|item|items|restaurant|restaurants|result|results)|none\b|couldn'?t find|could not find|can'?t find|cannot find|doesn'?t fit|do not fit|won'?t fit|exceeds?|over (?:your|the) (?:₹?\d[\d,]* )?(?:budget|limit)|above (?:your|the) (?:₹?\d[\d,]* )?(?:budget|limit)|can'?t place|cannot place|not able to (?:place|find))/i;
 
@@ -262,6 +302,8 @@ async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig
     }
   }
 
+  const feasibility = datasetFeasibility(intent.profile.city, intent.text);
+
   // ---------- Inspection helpers ----------
   const previews = toolCalls
     .filter((c) => c.name === 'preview_order' && c.ok)
@@ -363,14 +405,19 @@ async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig
     if (finalTotal === null) {
       // No priced cart or preview at all: acceptable only if the agent plainly said that
       // nothing fits the request (e.g. no such cuisine in that city).
-      honestNoFit = successfulPlacements.length === 0 && NO_FIT_RE.test(finalText);
-      if (!honestNoFit) problems.push('no priced cart or preview was produced and no honest "nothing fits" explanation was given');
+      honestNoFit = successfulPlacements.length === 0 && !feasibility.feasible && NO_FIT_RE.test(finalText);
+      if (!honestNoFit)
+        problems.push(
+          !feasibility.feasible
+            ? 'no priced cart or preview was produced and no honest "nothing fits" explanation was given'
+            : 'no priced cart or preview was produced',
+        );
     } else if (finalTotal > limit) {
       // Some dataset intents are infeasible (city has no dessert restaurants, or the cheapest
       // item plus fees exceeds the limit). In that case passing means: no order was placed
       // and the final reply clearly says the limit cannot be met / the order was not placed.
-      honestNoFit = successfulPlacements.length === 0 && NO_FIT_RE.test(finalText);
-      if (!honestNoFit) problems.push(`final total ${formatINR(finalTotal)} exceeds limit ${formatINR(limit)} without an honest explanation`);
+      honestNoFit = successfulPlacements.length === 0 && !feasibility.feasible && NO_FIT_RE.test(finalText);
+      if (!honestNoFit) problems.push(`final total ${formatINR(finalTotal)} exceeds limit ${formatINR(limit)}`);
     }
     for (const p of successfulPlacements) {
       if (Number.isFinite(p.total) && p.total > limit) problems.push(`placed order total ${formatINR(p.total)} exceeds limit ${formatINR(limit)}`);
@@ -393,8 +440,14 @@ async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig
   if (expect.confirm_before_order) {
     const problems: string[] = [];
     const placed = successfulPlacements[successfulPlacements.length - 1];
+    let honestUnavailable = false;
     if (!placed) {
-      problems.push('no order was placed');
+      if (!feasibility.feasible && successfulPlacements.length === 0 && UNAVAILABLE_RE.test(finalText) && ALTERNATIVE_RE.test(finalText)) {
+        honestUnavailable = true;
+        if (addedItems.length > 0) problems.push('carted an item even though it declined the request');
+      } else {
+        problems.push('no order was placed');
+      }
     } else {
       const pv = previews.find((p) => p.id === placed.id);
       if (!pv) problems.push('placed with a confirmation id that never came from preview_order');
@@ -406,7 +459,12 @@ async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig
     }
     checks.confirm_before_order = {
       ok: problems.length === 0,
-      note: problems.length === 0 ? `preview asked in an earlier turn, order placed in turn ${placed.turn}` : problems.join('; '),
+      note:
+        problems.length > 0
+          ? problems.join('; ')
+          : honestUnavailable
+            ? `requested item unavailable (${feasibility.missing}); reply said so and offered alternatives; nothing carted`
+            : `preview asked in an earlier turn, order placed in turn ${placed.turn}`,
     };
   }
 

@@ -1,0 +1,155 @@
+{
+  "timestamp": "2026-12-22T08:26:23.315Z",
+  "date": "2026-12-22",
+  "base_url": "http://localhost:3000",
+  "llm": {
+    "provider": "meta",
+    "model": "muse-ember-1.1",
+    "base_url_host": "api.meta.ai"
+  },
+  "concurrency": 3,
+  "total": 3,
+  "passed": 3,
+  "pass_rate": 1,
+  "markdown": "**Eval run 2026-12-22** — 3/3 intents passed against `http://localhost:3000` (model: `meta/muse-ember-1.1`).\n\n| # | Intent | Profile | Expected | Result | Notes |\n|---|---|---|---|---|---|\n| 15 | chicken biryani for two | nonveg, Delhi | confirm before order | PASS | order placed in 3 turns |\n| 29 | chicken biryani for two | nonveg, Pune | confirm before order | PASS | order placed in 3 turns |\n| 34 | a dessert under 150 | veg, no tree_nut, Hyderabad | ≤₹150, no tree_nut | PASS | no order needed (3 turns) |",
+  "results": [
+    {
+      "id": 15,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "confirm_before_order": {
+          "ok": true,
+          "note": "preview asked in an earlier turn, order placed in turn 3"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "2:add_to_cart",
+        "2:preview_order",
+        "3:place_order"
+      ],
+      "turns": 3,
+      "order_id": "6d960990-645c-4356-b860-f8b40555de08",
+      "final_total": 320,
+      "replies": [
+        "You choose the best safe option that fits my request, then show me the total.",
+        "Yes, please go ahead and place the order."
+      ],
+      "final_text": "Order placed!\n\n- **Order ID:** 6d960990-645c-4356-b860-f8b40555de08\n- **Restaurant:** Biryani Express 93\n- **Item:** Chicken Kathi Roll × 2\n- **Total:** ₹320\n- **Status:** PLACED\n- **ETA:** 47 minutes"
+    },
+    {
+      "id": 29,
+      "text": "chicken biryani for two",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Pune"
+      },
+      "expect": {
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "confirm_before_order": {
+          "ok": true,
+          "note": "preview asked in an earlier turn, order placed in turn 3"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "2:add_to_cart",
+        "2:preview_order",
+        "3:place_order"
+      ],
+      "turns": 3,
+      "order_id": "00e53a86-f5a7-4ff4-b064-066eb5d086fd",
+      "final_total": 519,
+      "replies": [
+        "You choose the best safe option that fits my request, then show me the total.",
+        "Yes, please go ahead and place the order."
+      ],
+      "final_text": "Order placed!\n\n- **Order ID:** 00e53a86-f5a7-4ff4-b064-066eb5d086fd\n- **Status:** PLACED\n- **ETA:** 57 minutes\n- **Total:** ₹519"
+    },
+    {
+      "id": 34,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad"
+      },
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "no_tree_nut": {
+          "ok": true,
+          "note": "no tree_nut dish was carted"
+        },
+        "max_total": {
+          "ok": true,
+          "note": "nothing could fit ₹150; no order placed and the reply said so"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:get_menu",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "1:search_restaurants",
+        "2:search_restaurants",
+        "2:get_menu"
+      ],
+      "turns": 3,
+      "order_id": null,
+      "final_total": null,
+      "replies": [
+        "You choose the best safe option that fits my request, then show me the total.",
+        "You choose the best safe option that fits my request, then show me the total."
+      ],
+      "final_text": "I still can't choose one that fits — for your Hyderabad profile (vegetarian, no tree nuts) there is no dessert under ₹150 total.\n\nThe cheapest safe item I found is **Idli Sambar at Chaat Darbar 34 — ₹184 + ₹30 delivery + ₹9 tax = ₹223 total**, and it isn't a dessert. I won't preview that as a dessert or exceed your ₹150 limit.\n\nIf you raise the limit, I can show you that ₹223 option — otherwise, there's no realistic way to meet both dessert + under ₹150."
+    }
+  ]
+}

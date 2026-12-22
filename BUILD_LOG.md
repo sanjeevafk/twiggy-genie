@@ -59,3 +59,13 @@ Next: deploy the skeleton, then the LLM adapter, agent loop, chat UI, guardrail 
 - Fixes: raised the agent step limit (16 in eval, 14 in chat), added a prompt rule to be efficient (1–2 searches, at most 2–3 menus), and rewrote the budget rule to show the fee arithmetic explicitly and to require checking `preview_order`'s total against the user's limit before asking for confirmation, swapping to a cheaper dish if over.
 - Second partial run: #1, #5, #15 passed. #34 ("a dessert under 150" in Hyderabad) turned out to be infeasible in the dataset: Hyderabad has no Desserts restaurants and its cheapest dish is ₹184, so even one item plus fee + tax is above ₹150. Added prompt guidance to say clearly when nothing can satisfy a request, never add a wrong-kind item, and updated the eval's `max_total` rule to accept an honest "nothing fits, no order placed" outcome when no order was placed. #34 then passed with a clear explanation (no dessert, cheapest safe dish would exceed ₹150, cart untouched).
 - Simulated-user logic now nudges the agent once or twice if it stops mid-flow without a question.
+
+## 22 Dec 2026 — Step 6: deployed eval run, infeasibility handling, ARCHITECTURE.md
+
+- First full eval against the live deployment (`https://twiggy-genie-hdl3.onrender.com`, commit `7200fb5`): **39/40** intents passed in 5m 8s, concurrency 5.
+- The single failure, #29 "chicken biryani for two" for a Pune user, exposed a dataset gap: only Mumbai, Hyderabad and Chennai contain any biryani dishes (and only Bengaluru, Delhi, Pune have Desserts restaurants). The agent had no way to place that exact request, and the eval demanded an order anyway.
+  - Prompt now says: use exact dish names from tools, never relabel a dish, and if the exact dish/cuisine is not in the user's city say so plainly and offer 2 real alternatives.
+  - Eval now audits the raw dataset files (`datasetFeasibility`) instead of hard-coding intent ids. For genuinely infeasible intents, an honest "not available here + alternatives + nothing carted" reply is accepted for `confirm_before_order`, and an honest "nothing fits under ₹X, no order placed" reply is accepted for `max_total`.
+  - Re-ran #15, #29, #34 locally: all pass.
+- Added `ARCHITECTURE.md`: mermaid system diagram, 5-line summary, data model, three request-flow sequence diagrams (web chat, MCP, eval harness), confirmation-id design table, guardrail-point table, trade-offs, next week list.
+- One simulated-user nuance: for a request the agent says is unavailable and offers alternatives for, the harness answers "You choose the best safe option…" only when the agent asks a question; the agent then has to preview, ask again and only then place. That is a normal user choice, not an eval forcing a substitution.
