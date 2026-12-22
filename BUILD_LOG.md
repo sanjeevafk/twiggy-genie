@@ -69,3 +69,13 @@ Next: deploy the skeleton, then the LLM adapter, agent loop, chat UI, guardrail 
   - Re-ran #15, #29, #34 locally: all pass.
 - Added `ARCHITECTURE.md`: mermaid system diagram, 5-line summary, data model, three request-flow sequence diagrams (web chat, MCP, eval harness), confirmation-id design table, guardrail-point table, trade-offs, next week list.
 - One simulated-user nuance: for a request the agent says is unavailable and offers alternatives for, the harness answers "You choose the best safe option…" only when the agent asks a question; the agent then has to preview, ask again and only then place. That is a normal user choice, not an eval forcing a substitution.
+
+## 22 Dec 2026 — Step 7: durability (keep-alive + free Postgres rotation)
+
+- Render free Postgres is deleted 30 days after creation: `expiresAt` on `dpg-dcl2due1egvs73cadrm0-a` is 2027-01-21T07:30:01Z, ten days before the required 31 Jan 2027. The Render API rejects a second free database in the same workspace (`400 cannot have more than one active free tier database`), so a side-by-side migration on Render itself is impossible.
+- Could not reach Supabase/Neon dashboards from this environment, so instead of a manual migration I automated rotation on Render:
+  - `scripts/rotate-render-db.sh` checks the current database's `expiresAt`; if more than 7 days remain it exits without touching anything (verified: "expires in 30.0 day(s) — nothing to do").
+  - When <7 days remain: deletes the old database, creates a fresh free one (same name/region/version), waits for `available`, reads the external connection string, runs `npm ci`, `npm run db:migrate` and `npm run seed` against it, updates the Render service's `DATABASE_URL` via the API, waits for the triggered deploy to go live and verifies `/api/health` reports `restaurants: 120`.
+  - `.github/workflows/db-rotate.yml` runs it on 14 Jan 03:17 UTC (and on manual dispatch), with `RENDER_API_KEY` stored as a GitHub Actions secret (never in the repo). Cost: demo users/orders/conversations are reset at rotation; seeded data and demo logins are recreated.
+- `.github/workflows/keepalive.yml` pings `https://twiggy-genie-hdl3.onrender.com/api/health` every 10 minutes so the free web service does not spin down between evaluator visits.
+- Caveat recorded in OPEN QUESTIONS: the rotation has not run end-to-end yet (it only triggers near expiry); if it fails, the fallback is to set `DATABASE_URL` on Render to any free Postgres (Neon/Supabase), run `npm run db:migrate && npm run seed`, and redeploy — took ~5 minutes manually.

@@ -1,0 +1,39 @@
+name: Rotate free Render Postgres before expiry
+
+# Render's free Postgres is deleted 30 days after creation (our first one: 22 Dec 2026 ->
+# 21 Jan 2027). This job runs a week before expiry, rotates to a fresh free database,
+# migrates + seeds it, points the web service at it and verifies /api/health.
+# The repo must stay working until at least 31 Jan 2027.
+#
+# Needs the RENDER_API_KEY repository secret (same key used for deploys).
+
+on:
+  schedule:
+    - cron: '17 3 14 1 *' # 14 Jan, 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rotate even if the database is not within 7 days of expiry'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Rotate database
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || false }}
+        run: bash scripts/rotate-render-db.sh
