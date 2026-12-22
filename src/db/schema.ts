@@ -78,7 +78,7 @@ export const restaurants = pgTable('restaurants', {
   openHours: text('open_hours').notNull(),
   isOpen: boolean('is_open').notNull(),
   priceBand: integer('price_band').notNull(),
-  /** Longest prep time among the restaurant's dishes (minutes). */
+  /** Kitchen prep time: mean of the restaurant's dish prep times, rounded (minutes). */
   prepMinutes: integer('prep_minutes').notNull(),
   deliveryFee: integer('delivery_fee').notNull(),
   minOrder: integer('min_order').notNull(),

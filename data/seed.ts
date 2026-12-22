@@ -113,7 +113,7 @@ export async function seedDatabase(log: (msg: string) => void = console.log) {
       openHours: r.open_hours,
       isOpen: r.is_open,
       priceBand: r.price_band,
-      prepMinutes: dishes.reduce((m, d) => Math.max(m, d.prep_minutes), 0) || 10,
+      prepMinutes: dishes.length > 0 ? Math.round(dishes.reduce((m, d) => m + d.prep_minutes, 0) / dishes.length) : 15,
       deliveryFee: deliveryFeeForPriceBand(r.price_band),
       minOrder: minOrderForPriceBand(r.price_band),
       hasVeg: dishes.some((d) => d.veg_type === 'veg'),
