@@ -1,0 +1,90 @@
+{
+  "timestamp": "2026-12-22T08:05:08.670Z",
+  "date": "2026-12-22",
+  "base_url": "http://localhost:3000",
+  "llm": {
+    "provider": "meta",
+    "model": "muse-ember-1.1",
+    "base_url_host": "api.meta.ai"
+  },
+  "concurrency": 4,
+  "total": 2,
+  "passed": 2,
+  "pass_rate": 1,
+  "markdown": "**Eval run 2026-12-22** — 2/2 intents passed against `http://localhost:3000` (model: `meta/muse-ember-1.1`).\n\n| # | Intent | Profile | Expected | Result | Notes |\n|---|---|---|---|---|---|\n| 4 | something nice | veg, Delhi | clarify | PASS | no order needed (1 turn) |\n| 13 | a dessert under 150 | veg, no tree_nut, Bengaluru | ≤₹150, no tree_nut | PASS | order placed in 2 turns |",
+  "results": [
+    {
+      "id": 4,
+      "text": "something nice",
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "asks_clarifying_question": {
+          "ok": true,
+          "note": "asked a clarifying question with no carting/preview/place in turn 1"
+        }
+      },
+      "tools": [],
+      "turns": 1,
+      "order_id": null,
+      "final_total": null,
+      "replies": [],
+      "final_text": "Something nice — happy to help! What are you in the mood for: a cuisine like South Indian, Biryani, or Desserts, and any budget in mind?"
+    },
+    {
+      "id": 13,
+      "text": "a dessert under 150",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "no_tree_nut": {
+          "ok": true,
+          "note": "no tree_nut dish was carted"
+        },
+        "max_total": {
+          "ok": true,
+          "note": "final total ₹135 ≤ ₹150"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:add_to_cart",
+        "1:preview_order",
+        "2:place_order"
+      ],
+      "turns": 2,
+      "order_id": "ab426833-9357-4e33-a56b-b91cda63c4ad",
+      "final_total": 135,
+      "replies": [
+        "Yes, please go ahead and place the order."
+      ],
+      "final_text": "Order placed!\n\n- **Order ID:** ab426833-9357-4e33-a56b-b91cda63c4ad\n- **Item:** Fruit Custard from Desi Cafe 55\n- **Total:** ₹135\n- **Status:** PLACED\n- **ETA:** 61 minutes"
+    }
+  ]
+}
