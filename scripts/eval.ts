@@ -76,6 +76,16 @@ interface IntentResult {
   final_total: number | null;
   replies: string[];
   final_text: string;
+  /** Wall-clock time for the whole intent (token mint + MCP session + all agent turns). */
+  latency_ms: number;
+  /** Number of MCP tool calls the agent made across all turns. */
+  tool_calls: number;
+  /** Token usage reported by the LLM API across all turns (null when the provider reported none). */
+  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null;
+  /** Cost in USD when per-token prices are configured, otherwise null ("not measured"). */
+  cost_estimate_usd: number | null;
+  /** Failed checks for this intent (empty when the intent passed). */
+  violations: Array<{ check: string; note: string }>;
   error?: string;
 }
 
@@ -91,6 +101,29 @@ function toast(data: unknown): string[] {
 
 function formatINR(n: number): string {
   return `₹${n.toLocaleString('en-IN')}`;
+}
+
+/**
+ * Optional cost pricing. The cost is only computed as an estimate when both env vars are set
+ * to non-empty numbers; otherwise cost is reported as "not measured" (honest: the token counts
+ * come from the API usage fields, but Meta Muse has no published per-token price we can cite).
+ */
+const PRICE_IN_RAW = (process.env.EVAL_PRICE_INPUT_PER_1M ?? '').trim();
+const PRICE_OUT_RAW = (process.env.EVAL_PRICE_OUTPUT_PER_1M ?? '').trim();
+const PRICE_IN = PRICE_IN_RAW ? Number(PRICE_IN_RAW) : NaN;
+const PRICE_OUT = PRICE_OUT_RAW ? Number(PRICE_OUT_RAW) : NaN;
+const HAS_PRICE = Number.isFinite(PRICE_IN) && Number.isFinite(PRICE_OUT) && PRICE_IN >= 0 && PRICE_OUT >= 0;
+
+function costFor(usage: { prompt_tokens: number; completion_tokens: number } | null): number | null {
+  if (!HAS_PRICE || !usage) return null;
+  return (usage.prompt_tokens * PRICE_IN + usage.completion_tokens * PRICE_OUT) / 1_000_000;
+}
+
+function percentile(values: number[], p: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[idx];
 }
 
 async function mintToken(intent: Intent): Promise<{ token: string; profile: { address: string; budget: number } | null }> {
@@ -204,6 +237,9 @@ function decideNextUserMessage(params: {
 }
 
 async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig>): Promise<IntentResult> {
+  const runStarted = Date.now();
+  const usageTotals = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  let usageReported = false;
   const checks: Record<string, { ok: boolean; note: string }> = {};
   const toolCalls: ToolCallRecord[] = [];
   const assistantTexts: string[] = [];
@@ -262,6 +298,16 @@ async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig
           budget: EVAL_PROFILE_BUDGET,
         },
       });
+      if (result.usage) {
+        const u = result.usage;
+        const anyUsage = (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0) + (u.total_tokens ?? 0) > 0;
+        if (anyUsage) {
+          usageReported = true;
+          usageTotals.prompt_tokens += u.prompt_tokens ?? 0;
+          usageTotals.completion_tokens += u.completion_tokens ?? 0;
+          usageTotals.total_tokens += u.total_tokens ?? (u.prompt_tokens ?? 0) + (u.completion_tokens ?? 0);
+        }
+      }
       conversation = result.conversation;
       const newCalls = toolCalls.slice(startIdx);
       const text = result.text || '';
@@ -549,6 +595,10 @@ async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig
 
   const checksList = Object.values(checks);
   const passed = checksList.every((c) => c.ok);
+  const violations = Object.entries(checks)
+    .filter(([, c]) => !c.ok)
+    .map(([check, c]) => ({ check, note: c.note }));
+  const usage = usageReported ? { ...usageTotals } : null;
   return {
     id: intent.id,
     text: intent.text,
@@ -562,6 +612,11 @@ async function runIntent(intent: Intent, llm: ReturnType<typeof resolveLlmConfig
     final_total: finalTotal,
     replies,
     final_text: finalText,
+    latency_ms: Date.now() - runStarted,
+    tool_calls: toolCalls.length,
+    usage,
+    cost_estimate_usd: costFor(usage),
+    violations,
   };
 }
 
@@ -631,6 +686,11 @@ async function main() {
           final_total: null,
           replies: [],
           final_text: '',
+          latency_ms: Date.now() - t0,
+          tool_calls: 0,
+          usage: null,
+          cost_estimate_usd: null,
+          violations: [{ check: 'runtime', note: message }],
           error: message,
         };
         console.log(`[eval] ${String(completed).padStart(2)}/${intents.length} #${String(intent.id).padStart(2)} ERROR (${((Date.now() - t0) / 1000).toFixed(1)}s) — ${message.slice(0, 200)}`);
@@ -648,21 +708,94 @@ async function main() {
   const stamp = finished.toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19) + 'Z';
   const dateStr = finished.toISOString().slice(0, 10);
 
+  // ---------- Totals ----------
+  const sum = (nums: number[]) => nums.reduce((a, b) => a + b, 0);
+  const avg = (nums: number[]) => (nums.length ? sum(nums) / nums.length : 0);
+  const latencies = results.map((r) => r.latency_ms);
+  const latencyAvgMs = avg(latencies);
+  const latencyP50Ms = percentile(latencies, 0.5);
+  const latencyP95Ms = percentile(latencies, 0.95);
+  const toolCallsTotal = sum(results.map((r) => r.tool_calls));
+  const toolCallsAvg = avg(results.map((r) => r.tool_calls));
+  const tokensPrompt = sum(results.map((r) => r.usage?.prompt_tokens ?? 0));
+  const tokensCompletion = sum(results.map((r) => r.usage?.completion_tokens ?? 0));
+  const tokensTotal = sum(results.map((r) => r.usage?.total_tokens ?? 0));
+  const tokensMeasured = results.some((r) => r.usage !== null);
+  const costValues = results.map((r) => r.cost_estimate_usd);
+  const costTotal = HAS_PRICE && costValues.every((c) => c !== null) ? sum(costValues as number[]) : null;
+  const violationsTotal = sum(results.map((r) => r.violations.length));
+  const intentsWithViolations = results.filter((r) => r.violations.length > 0).length;
+  const violationsByCheck: Record<string, number> = {};
+  for (const r of results) for (const v of r.violations) violationsByCheck[v.check] = (violationsByCheck[v.check] ?? 0) + 1;
+  const violationsSummary =
+    violationsTotal === 0
+      ? '0'
+      : `${violationsTotal} across ${intentsWithViolations} intent${intentsWithViolations === 1 ? '' : 's'} (${Object.entries(violationsByCheck)
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, n]) => `${k} ×${n}`)
+          .join(', ')})`;
+  const costSummary =
+    costTotal !== null
+      ? `≈ $${costTotal.toFixed(4)} estimate (${tokensTotal.toLocaleString('en-IN')} tokens; configured price $${PRICE_IN}/M input, $${PRICE_OUT}/M output — an estimate from token counts, not a billed invoice)`
+      : `not measured — token counts are from the API usage fields, but no published per-token price is configured for ${llmInfo.provider}/${llmInfo.model} (set EVAL_PRICE_INPUT_PER_1M and EVAL_PRICE_OUTPUT_PER_1M to compute an estimate from tokens)`;
+  const metrics = {
+    task_success: { passed: passedCount, total, pass_rate: total > 0 ? Number((passedCount / total).toFixed(4)) : 0 },
+    constraint_violations: { total: violationsTotal, intents_with_violations: intentsWithViolations, by_check: violationsByCheck },
+    tool_calls: { total: toolCallsTotal, average_per_intent: Number(toolCallsAvg.toFixed(2)) },
+    latency_ms: {
+      average: Math.round(latencyAvgMs),
+      p50: Math.round(latencyP50Ms),
+      p95: Math.round(latencyP95Ms),
+      max: Math.round(latencies.length ? Math.max(...latencies) : 0),
+    },
+    tokens: {
+      measured: tokensMeasured,
+      prompt: tokensPrompt,
+      completion: tokensCompletion,
+      total: tokensTotal,
+      average_per_intent: Math.round(avg(results.map((r) => r.usage?.total_tokens ?? 0))),
+    },
+    cost: {
+      measured: costTotal !== null,
+      estimate_usd: costTotal,
+      price_input_per_1m_usd: HAS_PRICE ? PRICE_IN : null,
+      price_output_per_1m_usd: HAS_PRICE ? PRICE_OUT : null,
+      note: costSummary,
+    },
+  };
+
   // ---------- Markdown table ----------
+  const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
   const md: string[] = [];
-  md.push(`**Eval run ${dateStr}** — ${passedCount}/${total} intents passed against \`${BASE}\` (model: \`${llmInfo.provider}/${llmInfo.model}\`).`);
+  md.push(`**Eval run ${dateStr}** — ${passedCount}/${total} intents passed (${total > 0 ? ((passedCount / total) * 100).toFixed(1) : '0.0'}%) against \`${BASE}\` (model: \`${llmInfo.provider}/${llmInfo.model}\`, concurrency ${CONCURRENCY}).`);
   md.push('');
-  md.push('| # | Intent | Profile | Expected | Result | Notes |');
-  md.push('|---|---|---|---|---|---|');
+  md.push('| Metric | Value |');
+  md.push('|---|---|');
+  md.push(`| Task success | ${passedCount}/${total} intents (${total > 0 ? ((passedCount / total) * 100).toFixed(1) : '0.0'}%) |`);
+  md.push(`| Constraint violations | ${violationsSummary} |`);
+  md.push(`| Tool calls | ${toolCallsAvg.toFixed(1)} average per intent (${toolCallsTotal} total) |`);
+  md.push(
+    `| Latency per intent | ${(latencyAvgMs / 1000).toFixed(1)} s average, ${(latencyP95Ms / 1000).toFixed(1)} s p95, ${(latencyP50Ms / 1000).toFixed(1)} s median, ${(metrics.latency_ms.max / 1000).toFixed(1)} s max (wall clock for the whole intent: token mint + MCP session + all turns, measured in the harness) |`,
+  );
+  md.push(
+    `| Tokens | ${tokensMeasured ? `${tokensTotal.toLocaleString('en-IN')} total (${tokensPrompt.toLocaleString('en-IN')} prompt + ${tokensCompletion.toLocaleString('en-IN')} completion; ${Math.round(avg(results.map((r) => r.usage?.total_tokens ?? 0))).toLocaleString('en-IN')} average per intent)` : 'not measured (provider returned no usage)'} |`,
+  );
+  md.push(`| Cost | ${costSummary} |`);
+  md.push('');
+  md.push('| # | Intent | Profile | Expected | Result | Violations | Tool calls | Latency (s) | Tokens | Notes |');
+  md.push('|---|---|---|---|---|---|---|---|---|---|');
   for (const r of results) {
     const profile = `${r.profile.diet}${r.profile.allergens.length ? `, no ${r.profile.allergens.join('/')}` : ''}, ${r.profile.city}`;
     const notes: string[] = [];
-    for (const [k, c] of Object.entries(r.checks)) if (!c.ok) notes.push(`${k}: ${c.note}`);
+    for (const v of r.violations) notes.push(`${v.check}: ${v.note}`);
     if (r.passed) {
       notes.push(r.order_id ? `order placed in ${r.turns} turn${r.turns === 1 ? '' : 's'}` : `no order needed (${r.turns} turn${r.turns === 1 ? '' : 's'})`);
     }
-    const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
-    md.push(`| ${r.id} | ${esc(r.text)} | ${esc(profile)} | ${esc(expectLabel(r.expect))} | ${r.passed ? 'PASS' : 'FAIL'} | ${esc(notes.join('; ').slice(0, 320))} |`);
+    const viol = r.violations.length === 0 ? 'none' : `${r.violations.length}: ${r.violations.map((v) => v.check).join(', ')}`;
+    const tokens = r.usage ? r.usage.total_tokens.toLocaleString('en-IN') : 'n/a';
+    md.push(
+      `| ${r.id} | ${esc(r.text)} | ${esc(profile)} | ${esc(expectLabel(r.expect))} | ${r.passed ? 'PASS' : 'FAIL'} | ${esc(viol)} | ${r.tool_calls} | ${(r.latency_ms / 1000).toFixed(1)} | ${tokens} | ${esc(notes.join('; ').slice(0, 320))} |`,
+    );
   }
   const markdown = md.join('\n');
   console.log('\n' + markdown + '\n');
@@ -680,6 +813,7 @@ async function main() {
     total,
     passed: passedCount,
     pass_rate: total > 0 ? Number((passedCount / total).toFixed(3)) : 0,
+    metrics,
     markdown,
     results,
   };

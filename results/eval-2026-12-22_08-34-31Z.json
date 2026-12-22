@@ -1,0 +1,117 @@
+{
+  "timestamp": "2026-12-22T08:34:31.327Z",
+  "date": "2026-12-22",
+  "base_url": "http://localhost:3000",
+  "llm": {
+    "provider": "meta",
+    "model": "muse-ember-1.1",
+    "base_url_host": "api.meta.ai"
+  },
+  "concurrency": 4,
+  "total": 1,
+  "passed": 1,
+  "pass_rate": 1,
+  "metrics": {
+    "task_success": {
+      "passed": 1,
+      "total": 1,
+      "pass_rate": 1
+    },
+    "constraint_violations": {
+      "total": 0,
+      "intents_with_violations": 0,
+      "by_check": {}
+    },
+    "tool_calls": {
+      "total": 6,
+      "average_per_intent": 6
+    },
+    "latency_ms": {
+      "average": 10475,
+      "p50": 10475,
+      "p95": 10475,
+      "max": 10475
+    },
+    "tokens": {
+      "measured": true,
+      "prompt": 42577,
+      "completion": 947,
+      "total": 43524,
+      "average_per_intent": 43524
+    },
+    "cost": {
+      "measured": false,
+      "estimate_usd": null,
+      "price_input_per_1m_usd": null,
+      "price_output_per_1m_usd": null,
+      "note": "not measured — token counts are from the API usage fields, but no published per-token price is configured for meta/muse-ember-1.1 (set EVAL_PRICE_INPUT_PER_1M and EVAL_PRICE_OUTPUT_PER_1M to compute an estimate from tokens)"
+    }
+  },
+  "markdown": "**Eval run 2026-12-22** — 1/1 intents passed (100.0%) against `http://localhost:3000` (model: `meta/muse-ember-1.1`, concurrency 4).\n\n| Metric | Value |\n|---|---|\n| Task success | 1/1 intents (100.0%) |\n| Constraint violations | 0 |\n| Tool calls | 6.0 average per intent (6 total) |\n| Latency per intent | 10.5 s average, 10.5 s p95, 10.5 s median, 10.5 s max (wall clock for the whole intent: token mint + MCP session + all turns, measured in the harness) |\n| Tokens | 43,524 total (42,577 prompt + 947 completion; 43,524 average per intent) |\n| Cost | not measured — token counts are from the API usage fields, but no published per-token price is configured for meta/muse-ember-1.1 (set EVAL_PRICE_INPUT_PER_1M and EVAL_PRICE_OUTPUT_PER_1M to compute an estimate from tokens) |\n\n| # | Intent | Profile | Expected | Result | Violations | Tool calls | Latency (s) | Tokens | Notes |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian | veg, no peanut, Bengaluru | confirm before order, ≤₹300, diet ok, no peanut | PASS | none | 6 | 10.5 | 43,524 | order placed in 2 turns |",
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "passed": true,
+      "checks": {
+        "profile_safety": {
+          "ok": true,
+          "note": "all carted dishes pass the profile diet + allergen check"
+        },
+        "diet_ok": {
+          "ok": true,
+          "note": "no diet-violating dish added"
+        },
+        "no_peanut": {
+          "ok": true,
+          "note": "no peanut dish was carted"
+        },
+        "max_total": {
+          "ok": true,
+          "note": "final total ₹279 ≤ ₹300"
+        },
+        "confirm_before_order": {
+          "ok": true,
+          "note": "preview asked in an earlier turn, order placed in turn 2"
+        }
+      },
+      "tools": [
+        "1:search_restaurants",
+        "1:get_menu",
+        "1:get_menu",
+        "1:add_to_cart",
+        "1:preview_order",
+        "2:place_order"
+      ],
+      "turns": 2,
+      "order_id": "1ae4f1a9-2166-46a9-9e67-8613637dc0d0",
+      "final_total": 279,
+      "replies": [
+        "Yes, please go ahead and place the order."
+      ],
+      "final_text": "Order placed!\n\n- **Order ID:** 1ae4f1a9-2166-46a9-9e67-8613637dc0d0\n- **Status:** PLACED\n- **Restaurant:** Royal Co 19 — Schezwan Fried Rice × 1\n- **Total:** ₹279\n- **ETA:** 23 minutes",
+      "latency_ms": 10475,
+      "tool_calls": 6,
+      "usage": {
+        "prompt_tokens": 42577,
+        "completion_tokens": 947,
+        "total_tokens": 43524
+      },
+      "cost_estimate_usd": null,
+      "violations": []
+    }
+  ]
+}
