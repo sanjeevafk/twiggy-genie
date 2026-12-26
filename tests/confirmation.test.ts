@@ -77,4 +77,23 @@ describe('confirmation guardrail', () => {
     expect(order.total).toBe(2274);
     await expectAppError(() => placeOrder(userId, { confirmation_id: first.confirmation_id! }), 'CONFIRMATION_INVALID');
   });
+
+  it('expired stage-1 confirmation above ₹2,000 does not unlock stage-2 on next preview', async () => {
+    const { userId } = await makeUser({ diet: 'nonveg', city: 'Mumbai', budget: 5000 });
+    await addToCart(userId, { item_id: 'D1376', quantity: 3 });
+
+    const first = await previewOrder(userId);
+    expect(first.warnings.map((w) => w.code)).toContain('HIGH_VALUE');
+
+    // Expire the stage-1 confirmation.
+    await db
+      .update(schema.confirmations)
+      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .where(and(eq(schema.confirmations.id, first.confirmation_id as string), eq(schema.confirmations.userId, userId)));
+
+    // Next preview must still require stage-1 confirmation (emit HIGH_VALUE warning).
+    const retry = await previewOrder(userId);
+    expect(retry.warnings.map((w) => w.code)).toContain('HIGH_VALUE');
+    await expectAppError(() => placeOrder(userId, { confirmation_id: retry.confirmation_id! }), 'CONFIRMATION_REQUIRED');
+  });
 });

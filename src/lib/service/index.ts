@@ -2,5 +2,5 @@
 export { getProfile } from './profile';
 export { searchRestaurants, getMenu } from './restaurants';
 export { addToCart, viewCart, loadCart, fingerprintOfLines } from './cart';
-export { previewOrder, placeOrder, trackOrder, cancelOrder, listOrders, deriveTimeline } from './orders';
+export { previewOrder, placeOrder, trackOrder, cancelOrder, listOrders, getPastOrderPreferences, deriveTimeline } from './orders';
 export { createUserWithProfile, resolveCity, pickCityAddress } from './users';

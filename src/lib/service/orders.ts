@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { AppError } from '@/lib/errors';
 import { checkDishForProfile, effectiveAllergens } from '@/lib/guardrails';
@@ -160,6 +160,8 @@ export async function previewOrder(userId: string): Promise<PreviewOrderOutput> 
           eq(schema.confirmations.userId, userId),
           eq(schema.confirmations.cartFingerprint, cart.fingerprint),
           eq(schema.confirmations.stage, 1),
+          isNull(schema.confirmations.usedAt),
+          gt(schema.confirmations.expiresAt, now),
         ),
       );
     const stillValid = earlier.length > 0;
@@ -395,7 +397,6 @@ export interface OrderSummary {
 export async function listOrders(userId: string): Promise<OrderSummary[]> {
   const rows = await db.select().from(schema.orders).where(eq(schema.orders.userId, userId)).orderBy(desc(schema.orders.placedAt));
   const out: OrderSummary[] = [];
-  const now = new Date();
   for (const order of rows.slice(0, 20)) {
     const tracked = await trackOrder(userId, { order_id: order.id });
     const items = await db.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, order.id));
@@ -410,4 +411,65 @@ export async function listOrders(userId: string): Promise<OrderSummary[]> {
     });
   }
   return out;
+}
+
+export interface PastOrderPreferenceSummary {
+  orderCount: number;
+  favoriteDishes: Array<{ name: string; restaurantName: string; restaurantId: string; count: number; lastPrice: number }>;
+  summaryLine: string | null;
+}
+
+/**
+ * G2: Preference memory derived from the user's non-cancelled past orders.
+ * Read-only context injected into the web agent prompt (guardrails still apply in code).
+ */
+export async function getPastOrderPreferences(userId: string): Promise<PastOrderPreferenceSummary> {
+  const pastOrders = await db
+    .select({ id: schema.orders.id, status: schema.orders.status })
+    .from(schema.orders)
+    .where(eq(schema.orders.userId, userId))
+    .orderBy(desc(schema.orders.placedAt))
+    .limit(20);
+
+  const active = pastOrders.filter((o) => o.status !== 'CANCELLED');
+  if (active.length === 0) {
+    return { orderCount: 0, favoriteDishes: [], summaryLine: null };
+  }
+
+  const counts = new Map<string, { name: string; restaurantId: string; count: number; lastPrice: number }>();
+  for (const order of active) {
+    const items = await db.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, order.id));
+    for (const item of items) {
+      const key = `${item.restaurantId}:${item.dishId}`;
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += item.quantity;
+        existing.lastPrice = item.unitPrice;
+      } else {
+        counts.set(key, { name: item.name, restaurantId: item.restaurantId, count: item.quantity, lastPrice: item.unitPrice });
+      }
+    }
+  }
+
+  if (counts.size === 0) {
+    return { orderCount: active.length, favoriteDishes: [], summaryLine: null };
+  }
+
+  const restaurantRows = await db.select({ id: schema.restaurants.id, name: schema.restaurants.name }).from(schema.restaurants);
+  const nameById = new Map(restaurantRows.map((r) => [r.id, r.name]));
+
+  const favoriteDishes = Array.from(counts.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 4)
+    .map((d) => ({
+      name: d.name,
+      restaurantId: d.restaurantId,
+      restaurantName: nameById.get(d.restaurantId) ?? d.restaurantId,
+      count: d.count,
+      lastPrice: d.lastPrice,
+    }));
+
+  const parts = favoriteDishes.map((d) => `"${d.name}" from ${d.restaurantName} (${d.count}x, ₹${d.lastPrice})`);
+  const summaryLine = `PAST ORDERS / PREFERENCE MEMORY (${active.length} non-cancelled order${active.length === 1 ? '' : 's'}): favorite dishes = ${parts.join('; ')}. When relevant (e.g. "my usual", "same as last time", or an open suggestion), offer to reorder their usual — still search/menu/preview first and check guardrails.`;
+  return { orderCount: active.length, favoriteDishes, summaryLine };
 }

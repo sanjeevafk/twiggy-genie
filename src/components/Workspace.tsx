@@ -108,8 +108,8 @@ const TOOL_ACTIVITY: Record<string, string> = {
 const QUICK_PROMPTS = [
   'Chicken biryani for two',
   'Something spicy under ₹300',
-  'Jain lunch, gluten free',
-  'A dessert under ₹150',
+  'Kuch spicy aur light order karna hai',
+  'What fits the time & weather right now?',
 ];
 
 const LABEL_OVERRIDES: Record<string, string> = { nonveg: 'Non-veg', tree_nut: 'Tree nuts' };
@@ -218,9 +218,27 @@ export function Workspace({
   const [warnings, setWarnings] = useState<Warning[]>([]);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [voiceOut, setVoiceOut] = useState(false);
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [groupLink, setGroupLink] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const loadedRef = useRef(false);
+  const lastOrderStatusRef = useRef<Map<string, string>>(new Map());
+  const voiceOutRef = useRef(false);
+  const recognitionRef = useRef<any>(null);
+
+  useEffect(() => {
+    voiceOutRef.current = voiceOut;
+  }, [voiceOut]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    setVoiceSupported(Boolean(SR));
+  }, []);
 
   const refreshData = useCallback(async () => {
     try {
@@ -268,14 +286,42 @@ export function Workspace({
     })();
   }, []);
 
-  // Keep order status fresh while something is on the way.
+  // G3: Live order tracking pushed into chat via Server-Sent Events (SSE).
+  const activeOrderId = orders.find((o) => ACTIVE_STATUSES.has(o.status))?.order_id ?? null;
   useEffect(() => {
-    if (!orders.some((o) => ACTIVE_STATUSES.has(o.status))) return;
-    const timer = setInterval(() => {
-      refreshData();
-    }, 20000);
-    return () => clearInterval(timer);
-  }, [orders, refreshData]);
+    if (!activeOrderId || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+    const es = new EventSource(`/api/orders/${activeOrderId}/stream`);
+    es.addEventListener('status', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as { order_id: string; status: string; eta_minutes: number; timeline: TimelineEvent[] };
+        const prev = lastOrderStatusRef.current.get(data.order_id);
+        lastOrderStatusRef.current.set(data.order_id, data.status);
+        setOrders((cur) =>
+          cur.map((o) => (o.order_id === data.order_id ? { ...o, status: data.status, eta_minutes: data.eta_minutes, timeline: data.timeline } : o)),
+        );
+        if (prev && prev !== data.status) {
+          const label = titleCase(data.status).replace('Out For Delivery', 'Out for delivery');
+          const text = `Live update for order #${data.order_id.slice(0, 8)}: **${label}**${ACTIVE_STATUSES.has(data.status) ? ` (ETA ${data.eta_minutes} min)` : ''}.`;
+          setMessages((cur) => [...cur, { id: `live-${data.order_id}-${data.status}`, role: 'assistant', text }]);
+        }
+      } catch {
+        /* ignore malformed SSE event */
+      }
+    });
+    es.addEventListener('tick', (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as { order_id: string; status: string; eta_minutes: number; timeline: TimelineEvent[] };
+        setOrders((cur) =>
+          cur.map((o) => (o.order_id === data.order_id ? { ...o, status: data.status, eta_minutes: data.eta_minutes, timeline: data.timeline } : o)),
+        );
+      } catch {
+        /* ignore malformed tick */
+      }
+    });
+    return () => {
+      es.close();
+    };
+  }, [activeOrderId]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -326,6 +372,17 @@ export function Workspace({
         case 'text':
           if (typeof event.text === 'string' && event.text.trim()) {
             patch((m) => ({ ...m, text: event.text }));
+            if (voiceOutRef.current && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+              try {
+                window.speechSynthesis.cancel();
+                const plain = event.text.replace(/[*_`#>-]/g, ' ').replace(/\s+/g, ' ').trim();
+                const utter = new SpeechSynthesisUtterance(plain);
+                utter.lang = 'en-IN';
+                window.speechSynthesis.speak(utter);
+              } catch {
+                /* ignore TTS error */
+              }
+            }
           }
           break;
         case 'error':
@@ -448,6 +505,61 @@ export function Workspace({
     }
   };
 
+  const toggleVoiceInput = () => {
+    if (typeof window === 'undefined') return;
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    const rec = new SR();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event: any) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript ?? '';
+      if (transcript.trim()) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const startGroupOrder = async () => {
+    if (creatingGroup) return;
+    setCreatingGroup(true);
+    setOrderError(null);
+    try {
+      const res = await fetch('/api/group-orders', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: `${profile.city} Group Order` }),
+      });
+      if (!res.ok) {
+        setOrderError('Could not create a group order right now.');
+        return;
+      }
+      const data = (await res.json()) as { share_path: string };
+      const fullUrl = `${window.location.origin}${data.share_path}`;
+      setGroupLink(data.share_path);
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+      } catch {
+        /* ignore clipboard refusal */
+      }
+    } catch {
+      setOrderError('Network error while creating group order.');
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
   const cancelOrder = async (orderId: string) => {
     if (cancellingId) return;
     setCancellingId(orderId);
@@ -554,6 +666,14 @@ export function Workspace({
               <button className="side-btn primary" onClick={newChat} disabled={busy}>
                 <PlusIcon size={15} /> New chat
               </button>
+              <button className="side-btn" onClick={() => void startGroupOrder()} disabled={creatingGroup}>
+                <PlusIcon size={15} /> {creatingGroup ? 'Creating…' : 'Group order link'}
+              </button>
+              {groupLink && (
+                <a className="side-btn" href={groupLink} style={{ textDecoration: 'none', color: '#2b6cb0', fontSize: 12.5 }}>
+                  Open {groupLink} →
+                </a>
+              )}
             </div>
           </div>
 
@@ -591,9 +711,21 @@ export function Workspace({
               <h1>What are you hungry for?</h1>
               <p>Ask in plain language. Every total, dish and order comes from live tools.</p>
             </div>
-            <span className="status-pill">
-              <span className="dot" /> {busy ? 'Working' : 'Ready'}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setVoiceOut((v) => !v)}
+                aria-pressed={voiceOut}
+                title="Toggle spoken replies"
+                style={{ fontSize: 12 }}
+              >
+                {voiceOut ? '🔊 Voice on' : '🔇 Voice off'}
+              </button>
+              <span className="status-pill">
+                <span className="dot" /> {busy ? 'Working' : 'Ready'}
+              </span>
+            </div>
           </header>
 
           <div className="chat-scroll" ref={scrollRef}>
@@ -676,6 +808,19 @@ export function Workspace({
                 disabled={busy}
                 aria-label="Message Twiggy Genie"
               />
+              {voiceSupported && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={toggleVoiceInput}
+                  disabled={busy}
+                  aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                  title={listening ? 'Stop listening' : 'Speak your order'}
+                  style={{ flexShrink: 0, borderRadius: 10, padding: '0 10px', height: 38, color: listening ? '#b42318' : undefined }}
+                >
+                  {listening ? '● Rec' : '🎤'}
+                </button>
+              )}
               <button className="send-btn" type="submit" disabled={busy || !input.trim()} aria-label="Send message">
                 <SendIcon size={17} />
               </button>

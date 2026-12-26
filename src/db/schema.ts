@@ -244,3 +244,33 @@ export const conversations = pgTable('conversations', {
 });
 
 export type Conversation = typeof conversations.$inferSelect;
+
+/** Group orders (Bonus): shareable link where friends add items to a single host order. */
+export const groupOrders = pgTable('group_orders', {
+  code: text('code').primaryKey(),
+  hostUserId: uuid('host_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  city: text('city').notNull(),
+  title: text('title').notNull(),
+  status: text('status').notNull().default('OPEN'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const groupOrderItems = pgTable(
+  'group_order_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    groupCode: text('group_code')
+      .notNull()
+      .references(() => groupOrders.code, { onDelete: 'cascade' }),
+    friendName: text('friend_name').notNull(),
+    dishId: text('dish_id')
+      .notNull()
+      .references(() => dishes.id),
+    quantity: integer('quantity').notNull(),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('group_order_items_uq').on(t.groupCode, t.friendName, t.dishId)],
+);

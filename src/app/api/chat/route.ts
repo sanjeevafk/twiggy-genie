@@ -6,6 +6,8 @@ import { runAgent, type AgentEvent } from '@/lib/agent';
 import { createServiceTools } from '@/lib/agent-tools';
 import { AppError, errorPayload, isAppError } from '@/lib/errors';
 import { LlmError, resolveLlmConfig } from '@/lib/llm';
+import { getEnvironmentContext, formatEnvironmentContextLine } from '@/lib/context';
+import { getPastOrderPreferences } from '@/lib/service/orders';
 import { messagesFromHistory } from '@/lib/agent';
 import type { LlmMessage } from '@/lib/llm';
 
@@ -85,12 +87,18 @@ export async function POST(req: NextRequest) {
   trimmed.push({ role: 'user', content: message });
 
   const tools = createServiceTools(auth.user.id);
+  const [pastPrefs, envCtx] = await Promise.all([
+    getPastOrderPreferences(auth.user.id).catch(() => null),
+    getEnvironmentContext(auth.profile.city).catch(() => null),
+  ]);
   const profile = {
     diet: auth.profile.diet,
     allergens: auth.profile.allergens,
     city: auth.profile.city,
     budget: auth.profile.defaultBudget,
     address: auth.profile.address,
+    pastOrders: pastPrefs?.summaryLine ?? null,
+    environmentContext: envCtx ? formatEnvironmentContextLine(envCtx) : null,
   };
   const activeConversationId = conversationId;
 

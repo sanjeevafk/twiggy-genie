@@ -15,17 +15,18 @@ permissions:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - name: Ping /api/health
         run: |
-          for i in 1 2 3; do
-            body=$(curl -sS --max-time 90 https://twiggy-genie-hdl3.onrender.com/api/health || true)
-            echo "attempt $i: ${body:-<no response>}"
-            if printf '%s' "$body" | grep -q '"ok":true'; then
+          for i in 1 2 3 4; do
+            code=$(curl -sS --max-time 120 -o /tmp/health.json -w '%{http_code}' https://twiggy-genie-hdl3.onrender.com/api/health || echo "000")
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+            echo "attempt $i (HTTP $code): ${body:-<no response>}"
+            if [ "$code" = "200" ] && printf '%s' "$body" | grep -q '"ok":true'; then
               exit 0
             fi
-            sleep 15
+            sleep 20
           done
-          echo "health check failed after 3 attempts"
+          echo "health check failed after 4 attempts"
           exit 1
